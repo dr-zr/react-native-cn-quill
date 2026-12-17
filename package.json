@@ -25,7 +25,7 @@
     "example": "yarn --cwd example",
     "bootstrap": "yarn example && yarn",
     "prepublish": "tsc",
-    "prepare": "bob build"
+    "build": "bob build"
   },
   "keywords": [
     "react-native",

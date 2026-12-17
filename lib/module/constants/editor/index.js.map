@@ -1,0 +1,1 @@
+{"version":3,"names":["create_quill","editor_css","editor_js","quillScript","snowStyle","bubbleStyle"],"sourceRoot":"../../../../src","sources":["constants/editor/index.ts"],"mappings":";;AAAA,SAASA,YAAY,QAAQ,gBAAgB;AAC7C,SAASC,UAAU,QAAQ,cAAc;AACzC,SAASC,SAAS,QAAQ,aAAa;AACvC,SAASC,WAAW,EAAEC,SAAS,EAAEC,WAAW,QAAQ,gBAAgB","ignoreList":[]}
