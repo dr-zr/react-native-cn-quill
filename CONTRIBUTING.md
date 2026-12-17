@@ -4,11 +4,31 @@ We want this community to be friendly and respectful to each other. Please follo
 
 ## Development workflow
 
-To get started with the project, run `yarn` in the root directory to install the required dependencies for each package:
+Use Node 22 for the library. Run the same checks as CI from the repository root.
 
 ```sh
-yarn
+npm ci --ignore-scripts
+npm run lint
+npm run typescript
+npm test -- --runInBand
+npm run prepare
 ```
+
+## Updating the bundled editor
+
+The generated `src/constants/editor/quill-assets.ts` contains the JavaScript and both stylesheets from one commit in [quill-builds](https://github.com/dr-zr/quill-builds). Normal installs and tests use these checked-in assets.
+
+To update them, fetch the desired commit in a local checkout of that repository, update `revision` in `scripts/sync-quill.cjs`, and run the following commands. The script reads committed files under `dev/` and ignores working tree changes.
+
+```sh
+npm run sync:quill -- ../quill-builds
+npm test -- --runInBand
+npm run prepare
+```
+
+Review the bundled license and version assertions when changing engine versions. Commit the generator and generated assets together. The integration tests run the real editor in jsdom using both legacy loading modes. Verify native focus, keyboard behavior, and layout on a device.
+
+## Example app
 
 While developing, you can run the [example app](/example/) to test your changes.
 

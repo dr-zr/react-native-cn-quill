@@ -1,3 +1,7 @@
+// JSON quoting alone leaves a closing script tag meaningful to the HTML parser.
+const scriptLiteral = (value: string | string[]) =>
+  JSON.stringify(value).replace(/</g, '\\u003c');
+
 export const create_quill = ({
   id,
   toolbar,
@@ -21,11 +25,10 @@ export const create_quill = ({
 }) => {
   let font = '';
   if (customFonts.length > 0) {
-    const fontList = "'" + customFonts.join("','") + "'";
     font = `
     // Add fonts to whitelist
     var Font = Quill.import('formats/font');
-    Font.whitelist = [${fontList}];
+    Font.whitelist = ${scriptLiteral(customFonts)};
     Quill.register(Font, true);
 
     `;
@@ -45,10 +48,10 @@ export const create_quill = ({
   
   ${font}
   ${customJS}
-  var quill = new Quill('#${id}', {
+  var quill = new Quill(${scriptLiteral('#' + id)}, {
     modules: { ${modules} },
-    placeholder: "${placeholder}",
-    theme: '${theme}',
+    placeholder: ${scriptLiteral(placeholder)},
+    theme: ${scriptLiteral(theme)},
     readOnly: ${readOnly},
   });
 

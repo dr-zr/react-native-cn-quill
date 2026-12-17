@@ -1,6 +1,5 @@
 import React, { Component, type PropsWithChildren } from 'react';
 import {
-  Dimensions,
   KeyboardAvoidingView,
   Platform,
   ScrollView,
@@ -24,8 +23,6 @@ import { SelectionBar } from './components/selection-bar';
 import { ToolSet } from './components/tool-set';
 import { ToolbarProvider } from './components/toolbar-context';
 import { ToolbarSeparator } from './components/toolbar-separator';
-
-const WIDTH = Dimensions.get('window').width;
 
 interface QuillToolbarProps {
   options: Array<Array<string | object> | string | object> | 'full' | 'basic';
@@ -63,15 +60,19 @@ export class QuillToolbar extends Component<QuillToolbarProps, ToolbarState> {
   }
 
   editor?: QuillEditor;
+  private mounted = false;
 
   componentDidMount() {
+    this.mounted = true;
     this.listenToEditor();
     this.prepareIconset();
     this.changeTheme();
   }
 
   componentDidUpdate(prevProps: QuillToolbarProps, prevState: ToolbarState) {
+    this.listenToEditor();
     if (
+      prevProps.custom?.icons !== this.props.custom?.icons ||
       prevProps.options !== this.props.options ||
       prevState.defaultFontFamily !== this.state.defaultFontFamily
     ) {
@@ -111,29 +112,34 @@ export class QuillToolbar extends Component<QuillToolbarProps, ToolbarState> {
     this.setState({ toolSets });
   };
 
-  private listenToEditor = () => {
-    setTimeout(() => {
-      const {
-        editor: { current },
-      } = this.props;
-      if (current) {
-        this.editor = current;
-        current.on('format-change', this.onFormatChange);
-        if (this.editor?.props.defaultFontFamily) {
-          this.setState({
-            defaultFontFamily: this.editor?.props.defaultFontFamily,
-          });
-        }
-      }
-    }, 200);
-  };
+  componentWillUnmount() {
+    this.mounted = false;
+    this.editor?.off('format-change', this.onFormatChange);
+    this.editor = undefined;
+  }
+
+  private listenToEditor() {
+    // A sibling editor's ref may be attached later in the same React commit.
+    Promise.resolve().then(() => {
+      if (!this.mounted) return;
+      const current = this.props.editor.current ?? undefined;
+      if (this.editor === current) return;
+      this.editor?.off('format-change', this.onFormatChange);
+      this.editor = current;
+      current?.on('format-change', this.onFormatChange);
+      this.setState({
+        formats: {},
+        defaultFontFamily: current?.props.defaultFontFamily,
+      });
+    });
+  }
 
   private onFormatChange = (data: FormatChangeData) => {
     this.setState({ formats: data.formats });
   };
 
   private format = (name: string, value: any) => {
-    this.editor?.format(name, value);
+    this.props.editor.current?.format(name, value);
   };
 
   renderToolbar = () => {
@@ -166,7 +172,7 @@ export class QuillToolbar extends Component<QuillToolbarProps, ToolbarState> {
                 object.length > 0 && (
                   <React.Fragment key={index}>
                     <ToolSet tools={object} />
-                    {separator && toolSets.length > index && (
+                    {separator && index < toolSets.length - 1 && (
                       <ToolbarSeparator color={theme.color} />
                     )}
                   </React.Fragment>
@@ -204,7 +210,7 @@ const makeStyles = (theme: ToolbarTheme) =>
       position: 'absolute',
       bottom: 0,
       left: 0,
-      width: WIDTH,
+      width: '100%',
       padding: 2,
       backgroundColor: theme.background,
       flexDirection: 'row',

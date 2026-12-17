@@ -1,11 +1,11 @@
-import type { CustomFont } from 'src/types';
+import type { CustomFont } from '../types';
 import {
   create_quill,
   editor_css,
   editor_js,
-  quill_bubble_css,
-  quill_js,
-  quill_snow_css,
+  bubbleStyle,
+  quillScript,
+  snowStyle,
 } from '../constants/editor';
 
 export const getFontName = (font: string) => {
@@ -18,7 +18,6 @@ interface CreateHtmlArgs {
   toolbar: string;
   clipboard?: string;
   keyboard?: string;
-  libraries: 'local' | 'cdn';
   theme: 'snow' | 'bubble';
   editorId: string;
   autoSize?: boolean;
@@ -39,7 +38,6 @@ const Initial_Args = {
   toolbar: 'false',
   clipboard: '',
   keyboard: '',
-  libraries: 'local',
   theme: 'snow',
   editorId: 'editor-container',
   autoSize: false,
@@ -60,11 +58,7 @@ export const createHtml = (args: CreateHtmlArgs = Initial_Args) => {
   <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, user-scalable=1.0,initial-scale=1.0,minimum-scale=1.0,maximum-scale=1.0">
-  ${
-    args.theme === 'bubble'
-      ? quill_bubble_css(args.libraries === 'cdn')
-      : quill_snow_css(args.libraries === 'cdn')
-  }
+  <style>${args.theme === 'bubble' ? bubbleStyle : snowStyle}</style>
   ${editor_css(
     args.editorId,
     args.containerId,
@@ -93,7 +87,8 @@ export const createHtml = (args: CreateHtmlArgs = Initial_Args) => {
       ${args.initialHtml}
     </div>
   </div>
-  ${quill_js(args.libraries === 'cdn')}
+  <script>${quillScript}
+  </script>
   ${create_quill({
     id: args.editorId,
     toolbar: args.toolbar,

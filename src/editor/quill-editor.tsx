@@ -26,7 +26,6 @@ import type {
 import type {
   CustomFont,
   EditorMessage,
-  EditorResponse,
   GetLeafResponse,
   GetLineResponse,
   QuillConfig,
@@ -49,6 +48,7 @@ export interface EditorProps {
   defaultFontFamily?: string;
   initialHtml?: string;
   customStyles?: string[];
+  /** @deprecated Both modes use the bundled custom Quill build. */
   import3rdParties?: 'local' | 'cdn';
   containerId?: string;
   theme?: { background: string; color: string; placeholder: string };
@@ -71,63 +71,55 @@ export default class QuillEditor extends React.Component<
   EditorProps,
   EditorState
 > {
-  private _webview: React.RefObject<WebView>;
+  private _webview = React.createRef<WebView>();
   private _handlers: Array<{
     event: EditorEventType;
     handler: EditorEventHandler;
   }>;
-  private _promises: Array<EditorResponse>;
+  private ready = false;
+  private queued: Array<{ json: string; key?: string }> = [];
+  private requestId = 0;
+  private pending = new Map<
+    string,
+    {
+      resolve: (data: any) => void;
+      reject: (error: Error) => void;
+    }
+  >();
 
   constructor(props: EditorProps) {
     super(props);
-    this._webview = React.createRef();
     this.state = {
       webviewContent: this.getInitialHtml(),
     };
 
     this._handlers = [];
-    this._promises = [];
-    const {
-      onSelectionChange,
-      onEditorChange,
-      onTextChange,
-      onHtmlChange,
-      onDimensionsChange,
-      onBlur,
-      onFocus,
-      onCompositionUpdate,
-    } = this.props;
-    if (onSelectionChange) {
-      this.on('selection-change', onSelectionChange);
-    }
-    if (onEditorChange) {
-      this.on('editor-change', onEditorChange);
-    }
-    if (onTextChange) {
-      this.on('text-change', onTextChange);
-    }
-    if (onHtmlChange) {
-      this.on('html-change', onHtmlChange);
-    }
-    if (onDimensionsChange) {
-      this.on('dimensions-change', onDimensionsChange);
-    }
-    if (onBlur) {
-      this.on('blur', onBlur);
-    }
-    if (onFocus) {
-      this.on('focus', onFocus);
-    }
-
-    if (onCompositionUpdate) {
-      this.on('composition-update', onCompositionUpdate);
-    }
+    // Read props at dispatch time so rerenders don't leave stale callbacks.
+    this.on('selection-change', (data: SelectionChangeData) =>
+      this.props.onSelectionChange?.(data)
+    );
+    this.on('editor-change', (data: EditorChangeData) =>
+      this.props.onEditorChange?.(data)
+    );
+    this.on('text-change', (data: TextChangeData) =>
+      this.props.onTextChange?.(data)
+    );
+    this.on('html-change', (data: HtmlChangeData) =>
+      this.props.onHtmlChange?.(data)
+    );
+    this.on('dimensions-change', (data: DimensionsChangeData) =>
+      this.props.onDimensionsChange?.(data)
+    );
+    this.on('blur', () => this.props.onBlur?.());
+    this.on('focus', () => this.props.onFocus?.());
+    this.on('composition-update', (data: CompositionUpdateData) =>
+      this.props.onCompositionUpdate?.(data)
+    );
   }
 
   private getInitialHtml = (): string => {
     const {
       initialHtml = '',
-      import3rdParties = 'local',
       containerId = 'standalone-container',
       theme = {
         background: 'white',
@@ -157,7 +149,6 @@ export default class QuillEditor extends React.Component<
       toolbar: JSON.stringify(quill.modules?.toolbar),
       clipboard: quill.modules?.clipboard,
       keyboard: quill.modules?.keyboard,
-      libraries: import3rdParties,
       editorId: quill.id ? quill.id : 'editor-container',
       defaultFontFamily,
       containerId,
@@ -171,47 +162,80 @@ export default class QuillEditor extends React.Component<
     });
   };
 
-  private getKey(): string {
-    var timestamp = new Date().getUTCMilliseconds();
-    return `${timestamp}${Math.random()}`;
+  componentWillUnmount() {
+    this.resetBridge('Quill editor unmounted');
   }
 
-  private postAwait<T>(data: any): Promise<T> {
-    const key = this.getKey();
-    let resolveFn: (value: T | PromiseLike<T>) => void;
-    resolveFn = () => {};
-    const promise = new Promise<T>((resolve) => {
-      resolveFn = resolve;
+  private resetBridge(reason: string) {
+    this.ready = false;
+    this.queued = [];
+    for (const request of this.pending.values()) {
+      request.reject(new Error(reason));
+    }
+    this.pending.clear();
+  }
+
+  private postAwait<T>(data: {
+    command: string;
+    [key: string]: unknown;
+  }): Promise<T> {
+    const key = String(++this.requestId);
+    const request = new Promise<T>((resolve, reject) => {
+      if (!this._webview.current) {
+        reject(new Error('Quill WebView is unavailable'));
+        return;
+      }
+      this.pending.set(key, { resolve, reject });
+      this.send({ ...data, key }, key);
     });
-
-    const resp: EditorResponse = {
-      key,
-      resolve: resolveFn,
-    };
-
-    this._promises.push(resp);
-    this.post({ ...data, key });
-
-    return promise;
+    const timer = setTimeout(() => {
+      this.pending
+        .get(key)
+        ?.reject(new Error(`Quill ${data.command} timed out`));
+    }, 30000);
+    return request.finally(() => {
+      clearTimeout(timer);
+      this.pending.delete(key);
+      if (this.queued.length) {
+        this.queued = this.queued.filter((item) => item.key !== key);
+      }
+    });
   }
 
-  post = (obj: object) => {
-    const jsonString = JSON.stringify(obj);
-    this._webview.current?.postMessage(jsonString);
-  };
+  post = (obj: object) => this.send(obj);
 
-  private toMessage = (data: string): EditorMessage => {
-    const message: EditorMessage = JSON.parse(data);
-    return message;
-  };
+  // A native ref can exist long before the page installs its message listeners.
+  private send(obj: object, key?: string) {
+    const webview = this._webview.current;
+    if (!webview) return;
+    const json = JSON.stringify(obj);
+    if (this.ready) webview.postMessage(json);
+    else this.queued.push({ json, key });
+  }
 
   private onMessage = (event: WebViewMessageEvent) => {
-    const message = this.toMessage(event.nativeEvent.data);
+    let message: EditorMessage;
+    try {
+      message = JSON.parse(event.nativeEvent.data);
+    } catch {
+      return this.props.webview?.onMessage?.(event);
+    }
+    if (!message || typeof message.type !== 'string') {
+      return this.props.webview?.onMessage?.(event);
+    }
     const { autoSize } = this.props;
-    const response = message.key
-      ? this._promises.find((x) => x.key === message.key)
-      : undefined;
+    const response = message.key ? this.pending.get(message.key) : undefined;
     switch (message.type) {
+      case 'editor-load-error':
+        this.resetBridge('Quill WebView could not initialize the editor');
+        this.props.webview?.onMessage?.(event);
+        break;
+      case 'editor-ready':
+        this.ready = true;
+        for (const item of this.queued.splice(0)) {
+          this._webview.current?.postMessage(item.json);
+        }
+        break;
       case 'dimensions-change':
         if (autoSize === true) this.setState({ height: message.data.height });
         this._handlers
@@ -245,10 +269,14 @@ export default class QuillEditor extends React.Component<
       case 'get-semantic-html':
       case 'remove-format':
       case 'format-text':
-        if (response) {
-          response.resolve(message.data);
-          this._promises = this._promises.filter((x) => x.key !== message.key);
-        }
+        response?.resolve(message.data);
+        break;
+      case 'set-contents-error':
+      case 'command-error':
+        response?.reject(
+          new Error(message.data?.message || 'Quill command failed')
+        );
+        this.props.webview?.onMessage?.(event);
         break;
       default:
         // Allow catching messages using the passed webview props
@@ -325,8 +353,8 @@ export default class QuillEditor extends React.Component<
     return this.postAwait<any>({ command: 'getBounds', index, length });
   };
 
-  getSelection = (focus: boolean = false): Promise<Range> => {
-    return this.postAwait<any>({ command: 'getSelection', focus });
+  getSelection = (focus: boolean = false): Promise<Range | null> => {
+    return this.postAwait({ command: 'getSelection', focus });
   };
 
   setSelection = (index: number, length?: number, source?: String) => {
@@ -372,7 +400,10 @@ export default class QuillEditor extends React.Component<
     return this.postAwait({ command: 'getLine', index });
   };
 
-  getSemanticHTML = (index: number, length?: number): Promise<string> => {
+  getSemanticHTML = (
+    index: number,
+    length?: number
+  ): Promise<string | null> => {
     return this.postAwait({ command: 'getSemanticHTML', index, length });
   };
 
@@ -420,16 +451,28 @@ export default class QuillEditor extends React.Component<
       keyboardDisplayRequiresUserAction={false}
       originWhitelist={['*']}
       style={style}
-      onError={(syntheticEvent) => {
-        const { nativeEvent } = syntheticEvent;
-        console.warn('WebView error: ', nativeEvent);
-      }}
       allowFileAccess={true}
       domStorageEnabled={false}
       automaticallyAdjustContentInsets={true}
       bounces={false}
       dataDetectorTypes={dataDetectorTypes}
       {...props}
+      onLoadStart={(event) => {
+        if (this.ready) this.resetBridge('Quill WebView reloaded');
+        props.onLoadStart?.(event);
+      }}
+      onError={(event) => {
+        this.resetBridge('Quill WebView failed to load');
+        props.onError?.(event);
+      }}
+      onRenderProcessGone={(event) => {
+        this.resetBridge('Quill WebView render process exited');
+        props.onRenderProcessGone?.(event);
+      }}
+      onContentProcessDidTerminate={(event) => {
+        this.resetBridge('Quill WebView content process exited');
+        props.onContentProcessDidTerminate?.(event);
+      }}
       javaScriptEnabled={true}
       source={{ html: content }}
       ref={this._webview}

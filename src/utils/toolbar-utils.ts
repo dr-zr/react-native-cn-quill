@@ -20,7 +20,7 @@ export const getToolbarData = (
 
   const isSingle: boolean = !(options.length > 0 && Array.isArray(options[0]));
   if (isSingle) {
-    const set = createToolSet(options, icons);
+    const set = createToolSet(options, icons, defaultFontFamily);
     iconSet.push(set);
   } else {
     for (let i = 0; i < options.length; i++) {
@@ -74,7 +74,7 @@ const createToolSet = (
         const value = values[j];
         const format = formats.find((f) => f.name === key);
         if (typeof value === 'string' || typeof value === 'number') {
-          const formatIcon = icons[key][value];
+          const formatIcon = icons[key]?.[value];
           if (formatIcon) {
             ic.push({
               name: key,
@@ -96,11 +96,11 @@ const createToolSet = (
           let listItems: formatDefault[] = [];
           if ((!format || format.allowCustoms === true) && value.length > 0) {
             listItems = value.map((v) => {
-              let def = format?.defaults?.find(
+              const def = format?.defaults?.find(
                 (f) => f.value === (v !== '' ? v : false)
               );
               if (key === 'font' && defaultFontFamily && def?.value === false) {
-                def.name = defaultFontFamily;
+                return { ...def, name: defaultFontFamily };
               }
               return def
                 ? def
@@ -128,9 +128,9 @@ const createToolSet = (
                   let icon =
                     x.type === formatValueType.icon
                       ? x.value === false
-                        ? icons[key]['']
+                        ? icons[key]?.['']
                         : typeof x.value === 'string'
-                          ? icons[key][x.value]
+                          ? icons[key]?.[x.value]
                           : undefined
                       : undefined;
 

@@ -13,6 +13,11 @@ export const editor_js = `
       else console.log(message)
   }
 
+  if (typeof quill === 'undefined' || !quill) {
+    sendMessage(JSON.stringify({ type: 'editor-load-error' }));
+    return;
+  }
+
   // Get the dimensions of the quill content field
   var getDimensions = function (key) {
     const dimensionsJson = JSON.stringify({
@@ -109,13 +114,7 @@ export const editor_js = `
         type: 'set-contents-error',
         key: key,
         data: { message: error.message, stack: error.stack } });
-        sendMessage(errorJson);
-
-        var setContentsDataJson = JSON.stringify({
-          type: 'set-contents',
-          key: key,
-          data: {} });
-          sendMessage(setContentsDataJson);
+      sendMessage(errorJson);
     }
   }
 
@@ -192,7 +191,7 @@ export const editor_js = `
         tag: leaf.next.domNode.tagName,
         attributes: getAttributes(leaf.next.domNode),
       } : null,
-    } : {};
+    } : null;
     const getLineJson = JSON.stringify({
       type: 'get-line',
       key: key,
@@ -222,7 +221,7 @@ export const editor_js = `
       getLeafResult = quill.getLeaf(index);
     } catch { }
     const [leaf, offset] = getLeafResult;
-    const getLeafData = leaf && leaf.parent && leaf.parent.domNode ? {
+    const getLeafData = leaf && typeof leaf.text === "string" && leaf.parent && leaf.parent.domNode ? {
       offset,
       text: leaf.text,
       length: leaf.text.length,
@@ -241,7 +240,7 @@ export const editor_js = `
         tag: leaf.parent.next.domNode.tagName,
         attributes: getAttributes(leaf.parent.next.domNode),
       } : null,
-    } : {};
+    } : null;
     const getLeafJson = JSON.stringify({
       type: 'get-leaf',
       key: key,
@@ -271,8 +270,7 @@ export const editor_js = `
   }
 
 
-  var getRequest = function (event) {
-    var msg = JSON.parse(event.data);
+  function runCommand(msg) {
     switch (msg.command) {
       case 'format':
         formatSelection(msg.name, msg.value);
@@ -307,11 +305,8 @@ export const editor_js = `
       case 'getSelection':
         getSelection(msg.key, msg.focus);
         break;
-      case 'getFormat': 
-        if (msg === undefined || msg.index === undefined || msg.length === undefined) {
-            break;
-          }
-        getFormat(msg.key, msg?.index, msg?.length);
+      case 'getFormat':
+        getFormat(msg.key, msg.index, msg.length);
         break;
       case 'getLeaf':
         getLeaf(msg.key, msg.index);
@@ -346,6 +341,9 @@ export const editor_js = `
       case 'setPlaceholder':
         setPlaceholder(msg.text);
         break;
+      case 'update':
+        quill.update();
+        break;
       case 'updateContents':
         updateContents(msg.delta);
         break;
@@ -362,6 +360,24 @@ export const editor_js = `
         break;
     }
   };
+
+  function getRequest(event) {
+    let msg;
+    try {
+      msg = JSON.parse(event.data);
+    } catch {
+      return;
+    }
+    if (!msg || typeof msg.command !== 'string') return;
+    try {
+      runCommand(msg);
+    } catch (error) {
+      if (!msg.key) throw error;
+      sendMessage(JSON.stringify({
+        type: 'command-error', key: msg.key, data: { message: error.message }
+      }));
+    }
+  }
 
   document.addEventListener("message", getRequest, false);
   window.addEventListener("message", getRequest, false);
@@ -440,6 +456,8 @@ export const editor_js = `
   });
 
 
+
+  sendMessage(JSON.stringify({type: 'editor-ready'}));
 
   // Report initial dimensions when the editor is instantiated
   setTimeout(() => {

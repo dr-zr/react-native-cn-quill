@@ -188,10 +188,7 @@ Specify Quill's officially suppoted themes. (custom theme hasn't implemented yet
 
 ### `import3rdParties`
 
-We provide two ways to import required 3rd party scritps and styles. this option is only for the editor's own scripts and styles like quill's script and styles and it's not related to custom styles.
-| Type               | Required |
-| ------------------ | -------- |
-| `'local' \| 'cdn'` | No       |
+Deprecated. The editor includes the [custom Quill 2.0.2 build](https://github.com/dr-zr/quill-builds/tree/4277800b6f5ec2cd2a462e53082b018a36226288/dev) and its Snow and Bubble styles. Omitting this prop or passing either `'local'` or `'cdn'` produces identical editor HTML. Quill loads without a network request. User-supplied HTML, fonts, scripts, and styles can still reference external resources.
 
 ---
 
@@ -374,6 +371,8 @@ The `onBlur` event occurs when the editor loses focus.
 
 ## Editor Methods
 
+Once the native WebView mounts, the editor queues commands until Quill is ready and sends them in order. Await methods that return promises and handle rejection. A request can fail if the WebView is unavailable, reloads, exits, or does not respond within 30 seconds. A failed `setContents` also rejects its promise. A timeout does not undo an edit that the WebView already received.
+
 ### `focus()`
 
 Focuses the editor.
@@ -471,14 +470,14 @@ _editor.current.insertText(5, 'Quill', {
 
 ---
 
-### `setContents(delta: any)`
+### `setContents(delta: any): Promise<any>`
 
 Overwrites editor with given contents.
 
 #### Example:
 
 ```
-_editor.current.setContents([
+await _editor.current.setContents([
   { insert: 'Hello ' },
   { insert: 'World!', attributes: { bold: true } },
   { insert: '\n' }
@@ -531,23 +530,24 @@ _editor.current.getFormat(5);
 
 ---
 
-### `getLeaf(index: Number): Promise<{ offset: number; text: string; length: number; index: number; attributes: Record<string, string> }>`
+### `getLeaf(index: number): Promise<GetLeafResponse | null>`
 
-Returns the leaf Blot at the specified index within the document.
-But RN can't push node thought webview event, will return simple result about selection
-attributes gets from first main parent of leaf
+Returns the text leaf containing the index, its offset, and information about the surrounding nodes. Returns `null` for a missing leaf or a non-text embed.
 
-#### Example:
-
+```ts
+const leaf = await _editor.current.getLeaf(7);
+if (leaf) {
+  console.log(leaf.text, leaf.offset);
+}
 ```
-quill.setText('Hello Good World!');
-quill.formatText(6, 4, "bold", true);
 
-let [leaf, offset] = quill.getLeaf(7);
-// leaf should be a Text Blot with value "Good"
-// offset should be 1, since the returned leaf started at index 6, with text "Good" and length 4
+### `getLine(index: number): Promise<GetLineResponse | null>`
 
-```
+Returns the line containing the index, or `null` when no line is available.
+
+### `getSemanticHTML(index: number, length?: number): Promise<string | null>`
+
+Returns semantic HTML for the selected range. Use `getHtml()` for the entire editor DOM, including Quill-specific markup.
 
 ---
 
@@ -629,7 +629,7 @@ const data = await _editor.current.getBounds(7);
 
 ---
 
-### `getSelection(focus = false) : { index: Number, length: Number }`
+### `getSelection(focus = false): Promise<Range | null>`
 
 Retrieves the user’s selection range.
 

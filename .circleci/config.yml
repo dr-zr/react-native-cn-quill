@@ -3,7 +3,7 @@ version: 2.1
 executors:
   default:
     docker:
-      - image: circleci/node:10
+      - image: cimg/node:22.22.0
     working_directory: ~/project
 
 commands:
@@ -17,26 +17,17 @@ jobs:
     executor: default
     steps:
       - checkout
-      - attach_project
       - restore_cache:
           keys:
-            - dependencies-{{ checksum "package.json" }}
-            - dependencies-
-      - restore_cache:
-          keys:
-            - dependencies-example-{{ checksum "example/package.json" }}
-            - dependencies-example-
+            - npm-v1-{{ checksum "package-lock.json" }}
+            - npm-v1-
       - run:
-          name: Install dependencies
-          command: |
-            yarn install --cwd example --frozen-lockfile
-            yarn install --frozen-lockfile
+          name: Install library dependencies
+          command: npm ci --ignore-scripts
       - save_cache:
-          key: dependencies-{{ checksum "package.json" }}
-          paths: node_modules
-      - save_cache:
-          key: dependencies-example-{{ checksum "example/package.json" }}
-          paths: example/node_modules
+          key: npm-v1-{{ checksum "package-lock.json" }}
+          paths:
+            - ~/.npm
       - persist_to_workspace:
           root: .
           paths: .
@@ -48,7 +39,7 @@ jobs:
       - run:
           name: Lint files
           command: |
-            yarn lint
+            npm run lint
 
   typescript:
     executor: default
@@ -57,7 +48,7 @@ jobs:
       - run:
           name: Typecheck files
           command: |
-            yarn typescript
+            npm run typescript
 
   unit-tests:
     executor: default
@@ -66,7 +57,7 @@ jobs:
       - run:
           name: Run unit tests
           command: |
-            yarn test --coverage
+            npm test -- --runInBand --coverage
       - store_artifacts:
           path: coverage
           destination: coverage
@@ -78,7 +69,7 @@ jobs:
       - run:
           name: Build package
           command: |
-            yarn prepare
+            npm run prepare
 
 workflows:
   build-and-test:
